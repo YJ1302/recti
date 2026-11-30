@@ -1313,7 +1313,7 @@ const topHourRaw =
     return res.render("index", {
       firstName: null,
       lastName: null,
-      studentId: null,
+      studentId: SIMULATOR_MODE ? String((req.body && req.body.codigo) || "").replace(/[^0-9A-Za-z-]/g, "").slice(0, 20) : null,
       semester: null,
       department: null,
       schedules: [],
@@ -1328,10 +1328,12 @@ const topHourRaw =
       gender: null,
       age: null,
       mode: null,
-      period: null,
+      period: SIMULATOR_MODE ? String((req.body && req.body.periodo) || "").replace(/[^0-9]/g, "") || null : null,
       periodCode: null,
       error: SIMULATOR_MODE
-        ? "No se pudo cargar al estudiante. Revisa que el código sea correcto."
+        ? ((err.response && err.response.status >= 500) || !err.response
+            ? "El sistema de la universidad no está respondiendo (error de su servidor). El código puede estar bien: intenta de nuevo más tarde."
+            : "No se pudo cargar al estudiante. Revisa que el código sea correcto.")
         : "Error al iniciar sesión u obtener datos. Revisa tus credenciales.",
     });
   }

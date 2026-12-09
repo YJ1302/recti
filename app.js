@@ -630,6 +630,40 @@ async function getVacancyMapForCourse(req, period, courseCode) {
 }
 
 
+// Student's academic ciclo (e.g. 5 -> "V"). The profile API's field name is not documented,
+// so try the usual names; otherwise use the most common ciclo among the enrolled courses.
+const CYCLE_KEYS = ["cycle","ciclo","studentCycle","currentCycle","academicCycle","cicloActual","ciclo_actual",
+  "c_ciclo","n_ciclo","nciclo","cycleNumber","cycle_number","level","nivel","semesterNumber"];
+function cleanCycle(v) {
+  if (v === undefined || v === null) return "";
+  const t = String(v).trim();
+  if (!t || /^\d{5,}$/.test(t)) return ""; // ignore period codes like 20261
+  return t;
+}
+function pickStudentCycle(info) {
+  if (!info || typeof info !== "object") return "";
+  for (const k of CYCLE_KEYS) { const c = cleanCycle(info[k]); if (c) return c; }
+  return "";
+}
+function cycleFromCourses(list) {
+  const counts = {};
+  (list || []).forEach((s) => {
+    const c = cleanCycle(s && (s.courseCycle ?? s.cycle ?? s.ciclo ?? s.c_ciclo));
+    if (c) counts[c] = (counts[c] || 0) + 1;
+  });
+  const keys = Object.keys(counts);
+  if (!keys.length) return "";
+  keys.sort((a, b) => counts[b] - counts[a] || (Number(b) || 0) - (Number(a) || 0));
+  return keys[0];
+}
+function fmtCycle(c) {
+  const t = cleanCycle(c);
+  const n = Number(t);
+  if (!Number.isInteger(n) || n < 1 || n > 20) return t;
+  const R = ["","I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII","XIII","XIV","XV","XVI","XVII","XVIII","XIX","XX"];
+  return R[n];
+}
+
 // Extract the courses map from API payload
 function extractCoursesMap(root) {
   if (!root || typeof root !== "object") return {};
@@ -963,6 +997,7 @@ app.post("/login", loginLimiter, async (req, res) => {
     return res.render("index", {
       firstName: "Estudiante", lastName: "Demo", studentId: demo.DEMO_CODE,
       semester: fmtPeriod(CURRENT_PERIOD_ID), department: p.specialtyName,
+      cycle: fmtCycle(p.cycle),
       schedules: demo.enrolled, available: [],
       dni: SIMULATOR_MODE ? "" : p.dni,
       email_institucional: SIMULATOR_MODE ? "" : p.email_institucional,
@@ -1033,6 +1068,8 @@ app.post("/login", loginLimiter, async (req, res) => {
     );
     const info = prof.data && prof.data.data;
     if (!info) throw new Error("Profile endpoint returned no data.");
+    // Field names only (no values) — shows which key carries the student's ciclo.
+    console.log("Profile fields:", Object.keys(info).join(", "));
 
     const firstName = info.name || info.c_nomalu || "";
     const lastName = info.lastname || info.c_apealu || "";
@@ -1055,6 +1092,7 @@ app.post("/login", loginLimiter, async (req, res) => {
       // ✅ NEW (these are likely required by course-number-enrolled)
       plan: info.plan ?? info.planCode ?? info.plan_code ?? null,
       modalityCode: info.modalityCode ?? info.modality_code ?? info.modeCode ?? info.mode_code ?? null,
+      cycle: pickStudentCycle(info),
     };
     // ✅ Rectification period controlled by portal, not by profile API
 // Profile API may return the previous academic period, but rectification is checked by CURRENT_PERIOD_ID.
@@ -1172,6 +1210,8 @@ const topHourRaw =
       defaultPeriod: String(profileOut.period || periodFromLogin || ""),
       name: fullName,
     };
+    if (!profileOut.cycle) profileOut.cycle = cycleFromCourses(list);
+    console.log("Student ciclo:", profileOut.cycle || "(not found)");
     req.session.profile = profileOut;
     req.session.simulator = SIMULATOR_MODE;
     req.session.enrolled = schedules;
@@ -1273,6 +1313,7 @@ const topHourRaw =
       studentId: code,
       semester: fmtPeriod(profileOut.period),
       department: profileOut.specialtyName,
+      cycle: fmtCycle(profileOut.cycle),
       schedules,
       available: [],
       dni: SIMULATOR_MODE ? "" : profileOut.dni,

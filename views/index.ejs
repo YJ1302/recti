@@ -1087,6 +1087,7 @@ body.ai-modal-open{
       const _lastName   = lastName   || null;
       const _studentId  = studentId  || '—';
       const _semester   = semester   || '—';
+      const _cycle      = locals.cycle || '';
       const _department = department || '—';
 
       const _dni   = dni || '—';
@@ -1311,6 +1312,10 @@ body.ai-modal-open{
           <div class="profile-card">
             <span class="profile-label">Facultad</span>
             <span class="profile-value"><%= _facultyName || "—" %></span>
+          </div>
+          <div class="profile-card">
+            <span class="profile-label">Ciclo</span>
+            <span class="profile-value"><%= _cycle || "—" %></span>
           </div>
           <div class="profile-card">
             <span class="profile-label">Periodo</span>

@@ -15,6 +15,7 @@ const profile = {
   age: "20",
   mode: "Presencial",
   periodCode: "DEMO",
+  cycle: "5",
 };
 
 const enrolled = [

@@ -37,6 +37,14 @@ async function listRectifications() {
   return res.data || [];
 }
 
+// Periods in which this student already sent a request through the portal.
+async function listStudentRectifications(student_code) {
+  const code = String(student_code);
+  return (await listRectifications())
+    .filter((r) => r && r.student && String(r.student.code) === code)
+    .map((r) => ({ period_id: r.student.period }));
+}
+
 async function getRectification(id) {
   const res = await call("getRectification", { id });
   return res.data || null;
@@ -63,6 +71,7 @@ module.exports = {
   markPortalDone,
   upsertRectificationRequest,
   listRectifications,
+  listStudentRectifications,
   getRectification,
   addLoginAudit,
   listLoginAudit,

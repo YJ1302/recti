@@ -48,6 +48,16 @@ async function upsertRectificationRequest(row) {
   if (error) throw error;
 }
 
+// Periods in which this student already sent a request through the portal.
+async function listStudentRectifications(student_code) {
+  const { data, error } = await supabase
+    .from("rectification_requests")
+    .select("period_id")
+    .eq("student_code", String(student_code));
+  if (error) throw error;
+  return (data || []).map((r) => ({ period_id: r.period_id }));
+}
+
 async function uploadPdf({ filename, pdfBuffer }) {
   await fs.promises.mkdir(adminStore.PDF_DIR, { recursive: true });
   await fs.promises.writeFile(path.join(adminStore.PDF_DIR, filename), pdfBuffer);
@@ -60,6 +70,7 @@ module.exports = {
   markPortalDone,
   upsertRectificationRequest,
   uploadPdf,
+  listStudentRectifications,
   listRectifications: adminStore.listRectifications,
   getRectification: adminStore.getRectification,
   addLoginAudit: adminStore.addLoginAudit,

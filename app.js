@@ -33,6 +33,9 @@ const ADMIN_PASS = process.env.ADMIN_PASS;
 const AI_BASE_URL = process.env.AI_BASE_URL || "http://127.0.0.1:5055";
 // ✅ Current period (latest)
 const CURRENT_PERIOD_ID = String(process.env.CURRENT_PERIOD_ID || "20262").replace(/[^0-9]/g, "");
+// Upcoming admission semesters the simulator may also pick (comma-separated, e.g. "20271,20272").
+const ADMISSION_PERIODS = String(process.env.ADMISSION_PERIODS || "20271")
+  .split(",").map((p) => p.replace(/[^0-9]/g, "")).filter((p) => /^\d{5}$/.test(p));
 
 
 // Logo path (for PDF)
@@ -61,6 +64,7 @@ app.set("trust proxy", 1);
 app.use((req, res, next) => {
   res.locals.simulator = SIMULATOR_MODE;
   res.locals.currentPeriod = CURRENT_PERIOD_ID;
+  res.locals.admissionPeriods = ADMISSION_PERIODS;
   res.locals.done = false;
   res.locals.doneMessage = null;
   res.locals.doneData = null;
@@ -664,6 +668,73 @@ function fmtCycle(c) {
   return R[n];
 }
 
+// ===== Earlier rectifications (display only: never blocks or changes payment) =====
+// Semesters before `current` for the last `years` years, newest first, e.g. 20261 -> 20252, 20251, ...
+function earlierPeriods(current, years = 3) {
+  const cur = String(current || "").replace(/[^0-9]/g, "");
+  if (!/^\d{5}$/.test(cur)) return [];
+  const y0 = Number(cur.slice(0, 4));
+  const out = [];
+  for (let y = y0; y >= y0 - years; y--) {
+    for (const t of [2, 1]) { const v = `${y}${t}`; if (v < cur) out.push(v); }
+  }
+  return out;
+}
+
+// Looks in (a) the portal's own saved requests and (b) the university's rectification
+// payments (boletas) for each earlier semester. Returns { periods: ["20252", ...], failed: [...] }.
+async function findPastRectifications(req, { code, dni, currentPeriod }) {
+  const digits = (s) => String(s || "").replace(/[^0-9]/g, "");
+  const cur = digits(currentPeriod);
+  const myCode = digits(code);
+  const myDni = digits(dni);
+  const found = new Set();
+  const failed = [];
+
+  const fromPortal = (async () => {
+    try {
+      if (typeof storage.listStudentRectifications !== "function") return;
+      const rows = await storage.listStudentRectifications(String(code));
+      rows.forEach((r) => { const p = digits(r.period_id); if (p.length === 5 && p < cur) found.add(p); });
+    } catch (e) {
+      console.warn("Past rectifications (portal) failed:", e?.message || e);
+      failed.push("portal");
+    }
+  })();
+
+  const fromPayments = earlierPeriods(cur).map(async (p) => {
+    try {
+      const resp = await postAdminWithPeriodFallback(req, BOLETA_URL, {}, p, `Past boleta check ${p}`);
+      const rows = extractArrayFromApi(resp.data || {});
+      const hit = (Array.isArray(rows) ? rows : []).some((r) => {
+        const rCode = digits(r.codAlu || r.codigo || r.code || r.c_codalu);
+        const rDni = digits(r.dni);
+        const same = (myCode && rCode === myCode) || (myDni && rDni === myDni);
+        const rPeriod = digits(r.period);
+        return same && (!rPeriod || rPeriod === p);
+      });
+      if (hit) found.add(p);
+    } catch (e) {
+      console.warn(`Past rectifications (payments ${p}) failed:`, e?.message || e);
+      failed.push(p);
+    }
+  });
+
+  const all = Promise.all([fromPortal, ...fromPayments]).then(() => "done");
+  const timeout = new Promise((r) => setTimeout(() => r("timeout"), 12000));
+  if ((await Promise.race([all, timeout])) === "timeout") failed.push("timeout");
+
+  return { periods: [...found].sort().reverse(), failed };
+}
+
+// Text for the student card.
+function fmtPastRectifications(h) {
+  if (!h) return "";
+  if (h.periods.length) return "Sí · " + h.periods.map(fmtPeriod).join(", ");
+  if (h.failed.length) return "No se pudo verificar";
+  return "No";
+}
+
 // Extract the courses map from API payload
 function extractCoursesMap(root) {
   if (!root || typeof root !== "object") return {};
@@ -998,6 +1069,7 @@ app.post("/login", loginLimiter, async (req, res) => {
       firstName: "Estudiante", lastName: "Demo", studentId: demo.DEMO_CODE,
       semester: fmtPeriod(CURRENT_PERIOD_ID), department: p.specialtyName,
       cycle: fmtCycle(p.cycle),
+      pastRectifications: "No",
       schedules: demo.enrolled, available: [],
       dni: SIMULATOR_MODE ? "" : p.dni,
       email_institucional: SIMULATOR_MODE ? "" : p.email_institucional,
@@ -1306,6 +1378,14 @@ const topHourRaw =
       });
     }
 
+    // Earlier semesters: has this student rectified before? (display only)
+    const past = await findPastRectifications(req, {
+      code, dni: profileOut.dni || dni, currentPeriod: portalPeriod,
+    });
+    console.log("Past rectifications:", past.periods.join(", ") || "none",
+      past.failed.length ? `| not checked: ${past.failed.join(", ")}` : "");
+    req.session.pastRectifications = past;
+
     // ✅ If ok, go directly to portal (index)
     return res.render("index", {
       firstName,
@@ -1314,6 +1394,7 @@ const topHourRaw =
       semester: fmtPeriod(profileOut.period),
       department: profileOut.specialtyName,
       cycle: fmtCycle(profileOut.cycle),
+      pastRectifications: fmtPastRectifications(past),
       schedules,
       available: [],
       dni: SIMULATOR_MODE ? "" : profileOut.dni,

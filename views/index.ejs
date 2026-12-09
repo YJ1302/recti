@@ -1088,6 +1088,7 @@ body.ai-modal-open{
       const _studentId  = studentId  || '—';
       const _semester   = semester   || '—';
       const _cycle      = locals.cycle || '';
+      const _pastRect   = locals.pastRectifications || '';
       const _department = department || '—';
 
       const _dni   = dni || '—';
@@ -1139,11 +1140,14 @@ body.ai-modal-open{
   const _y = Number(_cur.slice(0,4)) || new Date().getFullYear();
   const _opts = [];
   for (let y=_y; y>=_y-3; y--) { [2,1].forEach(t => { const v = '' + y + t; if (!_cur || v <= _cur) _opts.push(v); }); }
+  // Upcoming admission semesters (e.g. 2027-1) go on top, newest first.
+  const _adm = (locals.admissionPeriods || []).filter(v => v > _cur && !_opts.includes(v)).sort().reverse();
+  _opts.unshift(..._adm);
 %>
             <div class="form-group" style="margin-top:12px;">
               <label for="periodo">Ciclo a simular</label>
               <select id="periodo" name="periodo" class="period-select">
-                <% _opts.forEach(v => { %><option value="<%= v %>" <%= v === _cur ? 'selected' : '' %>><%= v.slice(0,4) %>-<%= v.slice(4) %><%= v === _cur ? ' (actual)' : '' %></option><% }) %>
+                <% _opts.forEach(v => { %><option value="<%= v %>" <%= v === _cur ? 'selected' : '' %>><%= v.slice(0,4) %>-<%= v.slice(4) %><%= v === _cur ? ' (actual)' : (_adm.includes(v) ? ' (admisión)' : '') %></option><% }) %>
               </select>
             </div>
 <% } %>
@@ -1325,6 +1329,12 @@ body.ai-modal-open{
             <span class="profile-label">Modalidad</span>
             <span class="profile-value"><%= _mode || "—" %></span>
           </div>
+          <% if (_pastRect) { %>
+          <div class="profile-card">
+            <span class="profile-label">Rectificación anterior</span>
+            <span class="profile-value"><%= _pastRect %></span>
+          </div>
+          <% } %>
           <% if (_email) { %>
             <div class="profile-card">
               <span class="profile-label">Correo</span>
